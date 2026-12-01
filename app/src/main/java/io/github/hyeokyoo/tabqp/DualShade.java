@@ -145,15 +145,27 @@ final class DualShade {
                 Object self = param.thisObject;
                 splitRef = new WeakReference<>(self);
                 boolean open = panelOpen();
-                if (open && !wasOpen && isDual()) {
-                    try {
-                        XposedHelpers.callMethod(self, "setDraggedFraction",
-                                XposedHelpers.getFloatField(self, "draggedFraction"));
-                        XposedHelpers.callMethod(self, "updatePanelVisibility");
-                        Object helper = posHelperRef.get();
-                        if (helper != null) pin(helper);
-                    } catch (Throwable t) {
-                        MainHook.log("dual reopen error: " + t);
+                if (open && !wasOpen) {
+                    if (isDual()) {
+                        try {
+                            XposedHelpers.callMethod(self, "setDraggedFraction",
+                                    XposedHelpers.getFloatField(self, "draggedFraction"));
+                            XposedHelpers.callMethod(self, "updatePanelVisibility");
+                            Object helper = posHelperRef.get();
+                            if (helper != null) pin(helper);
+                        } catch (Throwable t) {
+                            MainHook.log("dual reopen error: " + t);
+                        }
+                    } else {
+                        // Lockscreen (SHADE_LOCKED) or Dual Shade OFF: ensure unspoofed state
+                        // is dispatched so Compose QS does not stay visible over notifications.
+                        try {
+                            XposedHelpers.callMethod(self, "setDraggedFraction",
+                                    XposedHelpers.getFloatField(self, "draggedFraction"));
+                            XposedHelpers.callMethod(self, "updatePanelVisibility");
+                        } catch (Throwable t) {
+                            MainHook.log("non-dual reopen error: " + t);
+                        }
                     }
                 }
                 wasOpen = open;
@@ -310,6 +322,40 @@ final class DualShade {
             Class<?> containerCls = XposedHelpers.findClass(
                     "com.android.systemui.shade.NotificationsQSContainerController", cl);
             updateConstraintsMethod = resolveUpdateConstraints(containerCls);
+            if (updateConstraintsMethod != null) {
+                // Stock updateConstraints$1 sizes BOTH qs_frame and NSSL via getNSSLWidth().
+                // On lockscreen or with dual shade off, getNSSLWidth() stays stock narrow (~495dp),
+                // which would crush our 8-column landscape QS inside qs_frame. Keep qs_frame at
+                // getPanelWidth() in landscape whenever 8-col QS is active.
+                XposedBridge.hookMethod(updateConstraintsMethod, new XC_MethodHook() {
+                    private int idQsFrame;
+
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        try {
+                            View container = (View) XposedHelpers.getObjectField(param.thisObject, "mView");
+                            if (container == null) return;
+                            Context ctx = container.getContext();
+                            if (!MainHook.isLandscape(ctx)) return;
+                            if (!Prefs.dualShade() && !Prefs.landscape8Col()) return;
+                            if (idQsFrame == 0) {
+                                idQsFrame = ctx.getResources().getIdentifier("qs_frame", "id", ctx.getPackageName());
+                            }
+                            if (idQsFrame == 0) return;
+                            View qsFrame = container.findViewById(idQsFrame);
+                            if (qsFrame == null) return;
+                            int targetW = (Integer) XposedHelpers.callMethod(targetPicker(), "getPanelWidth", ctx);
+                            ViewGroup.LayoutParams lp = qsFrame.getLayoutParams();
+                            if (lp != null && lp.width != targetW) {
+                                lp.width = targetW;
+                                qsFrame.setLayoutParams(lp);
+                            }
+                        } catch (Throwable t) {
+                            MainHook.log("qs_frame width sync error: " + t);
+                        }
+                    }
+                });
+            }
             XposedBridge.hookAllConstructors(containerCls, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -567,11 +613,16 @@ final class DualShade {
     }
 
     /**
-     * Resets dual-shade horizontal offsets when entering Keyguard so lockscreen notifications
-     * stay centered instead of keeping the spoofed isQsSTATE=0 right shift or 2-col offsets.
+     * Resets dual-shade horizontal offsets and re-dispatches the real unspoofed split state
+     * when entering Keyguard or disabling dual shade, so lockscreen notifications stay centered
+     * and Compose QS is hidden instead of overlapping the notification popover.
      */
     private static void resetForKeyguard() {
         try {
+            View full = fullBlurRef.get();
+            if (full != null) full.setAlpha(0f);
+            NotiCard.setAlpha(0f);
+
             Object pos = posHelperRef.get();
             if (pos != null) {
                 if (XposedHelpers.getIntField(pos, "isQsSTATE") == 0) {
@@ -589,6 +640,23 @@ final class DualShade {
                         nssl.setTranslationX(0f);
                     }
                     TwoColumn.resetForNonDual(nssl);
+                }
+                Object qf = getObj(fQsFrame, split, "qsFrame");
+                if (qf instanceof View && ((View) qf).getTranslationX() != 0f) {
+                    ((View) qf).setTranslationX(0f);
+                }
+                try {
+                    XposedHelpers.setFloatField(targetPicker(), "qsTransitionX", 0f);
+                } catch (Throwable ignored) {
+                }
+                // Re-dispatch unspoofed SHADE/QS state to all listeners (Compose QS, animator,
+                // NPVC) and apply stock panel visibility so composeRoot hides in SHADE state.
+                XposedHelpers.callMethod(split, "setDraggedFraction",
+                        XposedHelpers.getFloatField(split, "draggedFraction"));
+                XposedHelpers.callMethod(split, "updatePanelVisibility");
+                int curState = XposedHelpers.getIntField(split, "currentState");
+                if (curState == 0 || curState == 1) {
+                    XposedHelpers.callMethod(split, "updateTransitionVisibility", curState);
                 }
             }
         } catch (Throwable t) {
