@@ -1,0 +1,16 @@
+# Samsung binaries / decompiled sources / local RE artifacts / internal notes: never publish
+apk/
+re/
+tools/
+design/
+HANDOFF.md
+*.apk
+# Gradle / IDE
+.gradle/
+build/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+.idea/
+*.iml
