@@ -1,63 +1,50 @@
 package io.github.hyeokyoo.tabqp;
 
-import android.content.res.Configuration;
-import android.content.res.Resources;
+import android.view.View;
 
 import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * Size tweaks from the reference design, applied to the dimen resources the compose QS reads:
- *  - header buttons (edit, power, settings) and the account picture: 1.3x, always;
- *  - round tiles: 1.2x in landscape, so 8 tiles fill a tile box row.
+ * Scales ColorOS 17's Quick Settings header action buttons on large tablet screens
+ * when "Enlarge UI" is enabled.
  */
 final class HeaderButtons {
-    static final String[] NAMES = {
-            "sec_qs_button_width", "sec_qs_button_height", "sec_qs_mum_user_avatar_diameter",
-            "sec_qs_buttons_container_height", "qs_panel_header_content_height",
-            "sec_style_qs_tile_image_size", "sec_style_qs_tile_icon_size"};
-    static final float[] SCALE = {1.3f, 1.3f, 1.3f, 1.3f, 1.3f, 1.2f, 1.2f};
-    static final boolean[] LANDSCAPE_ONLY = {false, false, false, false, false, true, true};
-    private static volatile int[] ids;
+    static final String SIMPLE_HEADER = "com.oplus.systemui.separate.OplusQSSimpleHeader";
+    static final float BUTTON_SCALE = 1.25f;
 
     static void install(ClassLoader cl) {
-        XC_MethodHook scale = new XC_MethodHook() {
+        Class<?> header = XposedHelpers.findClassIfExists(SIMPLE_HEADER, cl);
+        if (header == null) {
+            MainHook.log("OplusQSSimpleHeader not found; skipping HeaderButtons");
+            return;
+        }
+        XposedBridge.hookAllMethods(header, "updateButtonAndDateView", new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
+                if (!Prefs.enlargeUi()) return;
                 try {
-                    int id = (Integer) param.args[0];
-                    if ((id >>> 24) == 0x01) return; // framework resource
-                    Resources res = (Resources) param.thisObject;
-                    int i = index(res, id);
-                    if (i < 0) return;
-                    if (LANDSCAPE_ONLY[i] && res.getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) {
-                        return;
-                    }
-                    Object r = param.getResult();
-                    if (r instanceof Float) param.setResult((Float) r * SCALE[i]);
-                    else if (r instanceof Integer) param.setResult(Math.round((Integer) r * SCALE[i]));
+                    Object self = param.thisObject;
+                    scaleField(self, "settingsButton");
+                    scaleField(self, "editButton");
+                    scaleField(self, "powerButton");
                 } catch (Throwable ignored) {
                 }
             }
-        };
-        XposedHelpers.findAndHookMethod(Resources.class, "getDimension", int.class, scale);
-        XposedHelpers.findAndHookMethod(Resources.class, "getDimensionPixelSize", int.class, scale);
-        MainHook.log("size hooks installed");
+        });
+        MainHook.log("HeaderButtons hook installed");
     }
 
-    private static int index(Resources res, int id) {
-        int[] a = ids;
-        if (a == null) {
-            int[] r = new int[NAMES.length];
-            for (int i = 0; i < NAMES.length; i++) {
-                r[i] = res.getIdentifier(NAMES[i], "dimen", MainHook.SYSTEMUI);
-                if (r[i] == 0) return -1; // not SystemUI's resources (yet): try again later
+    private static void scaleField(Object target, String fieldName) {
+        try {
+            Object v = XposedHelpers.getObjectField(target, fieldName);
+            if (v instanceof View) {
+                View view = (View) v;
+                view.setScaleX(BUTTON_SCALE);
+                view.setScaleY(BUTTON_SCALE);
             }
-            ids = a = r;
+        } catch (Throwable ignored) {
         }
-        for (int i = 0; i < a.length; i++) if (a[i] == id) return i;
-        return -1;
     }
-
-    private HeaderButtons() {}
 }

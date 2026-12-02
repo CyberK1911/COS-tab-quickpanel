@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tab Quick Panel</string>
-    <string name="module_description">Large-screen dual-shade and 8-column quick panel for One UI 9+ tablets.</string>
+    <string name="module_description">Large-screen dual-shade and 8-column quick panel for ColorOS 17 tablets.</string>
     <string-array name="xposed_scope">
         <item>com.android.systemui</item>
     </string-array>
 
-    <string name="settings_subtitle">One UI 9+ tablet dual-shade &amp; 8-column quick panel</string>
+    <string name="settings_subtitle">ColorOS 17 tablet dual-shade &amp; 8-column quick panel</string>
     <string name="preview_title">Live preview</string>
     <string name="preview_ratio">Tablet landscape</string>
 
@@ -56,5 +56,5 @@
     <string name="pref_reset_confirm">Reset all Tab Quick Panel settings back to defaults?</string>
     <string name="action_reset">Reset</string>
     <string name="pref_compat_title">Compatibility</string>
-    <string name="pref_compat_desc">Designed for Samsung Galaxy Tab running One UI 9.0+ (Android 17) with Compose Quick Settings. Scope: com.android.systemui.</string>
+    <string name="pref_compat_desc">Designed for tablets running ColorOS 17 (Android 17) with Separate Notification &amp; Quick Settings. Scope: com.android.systemui.</string>
 </resources>

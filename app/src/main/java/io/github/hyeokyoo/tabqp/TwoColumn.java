@@ -62,6 +62,11 @@ final class TwoColumn {
     private static Field fVsX, fVsY, fVsHidden, fVsInShelf, fVsClipTop, fVsClipBottom;
 
     static void install(ClassLoader cl) {
+        Class<?> shelfCls = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.NotificationShelf", cl);
+        if (shelfCls == null || !hasMethod(shelfCls, "updateState")) {
+            MainHook.log("NotificationShelf.updateState not present on ColorOS 17; keeping single-column notifications");
+            return;
+        }
         rowClass = XposedHelpers.findClass(ROW, cl);
         decorClass = XposedHelpers.findClass(DECOR, cl);
         viewStateClass = XposedHelpers.findClass(VIEW_STATE, cl);
@@ -73,14 +78,23 @@ final class TwoColumn {
         Class<?> nssl = XposedHelpers.findClass(NSSL, cl);
         initFields(cl, nssl);
 
-        // A. Mark the measure pass; restore side padding; keep the shelf full width.
+        // A. Mark the measure pass & temporarily enlarge side padding to column width; restore after.
         XposedHelpers.findAndHookMethod(nssl, "onMeasure", int.class, int.class, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
                 try {
-                    if (want((View) param.thisObject)) {
-                        MEASURING.set(new int[]{View.MeasureSpec.getSize((Integer) param.args[0]), 0, 0});
-                    }
+                    ViewGroup v = (ViewGroup) param.thisObject;
+                    if (!want(v)) return;
+                    int width = View.MeasureSpec.getSize((Integer) param.args[0]);
+                    int pad = getInt(fSidePad, v, "mSidePaddings", 0);
+                    int g = Math.max(pad, DualShade.dp(v.getContext(), 12f));
+                    int c = (width - 2 * pad - g) / 2;
+                    float density = v.getResources().getDisplayMetrics().density;
+                    if (c < Math.round(MIN_COL_WIDTH_DP * density)) return;
+                    MEASURING.set(new int[]{width, 1, pad});
+                    gap = g;
+                    colW = c;
+                    setInt(fSidePad, v, "mSidePaddings", (width - c) / 2);
                 } catch (Throwable t) {
                     recordError(t);
                 }
@@ -114,27 +128,6 @@ final class TwoColumn {
                 }
             }
         });
-
-        // B. Inside NSSL.onMeasure only: side padding that leaves one column width.
-        XposedHelpers.findAndHookMethod("com.android.systemui.qs.panelresource.SecQSPanelResourceLargePicker", cl,
-                "getNotificationSidePadding", android.content.Context.class, new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        int[] m = MEASURING.get();
-                        if (m == null) return;
-                        int pad = (Integer) param.getResult();
-                        int g = pad;
-                        int c = (m[0] - 2 * pad - g) / 2;
-                        float density = ((android.content.Context) param.args[0])
-                                .getResources().getDisplayMetrics().density;
-                        if (c < Math.round(MIN_COL_WIDTH_DP * density)) return;
-                        m[1] = 1;
-                        m[2] = pad;
-                        gap = g;
-                        colW = c;
-                        param.setResult((m[0] - c) / 2);
-                    }
-                });
 
         // C. Re-place rows after the stock clipping loop.
         XposedBridge.hookAllMethods(XposedHelpers.findClass("com.android.systemui.statusbar.NotificationShelf", cl),
@@ -180,15 +173,15 @@ final class TwoColumn {
                     }
                 });
 
-        // E. Hit-testing with x.
-        XposedHelpers.findAndHookMethod(nssl, "getChildAtPosition", float.class, float.class, boolean.class, boolean.class,
+        // E. Hit-testing with x. ColorOS 17 signature: (float x, boolean requireMinHeight, boolean ignoreDecors, float y)
+        XposedHelpers.findAndHookMethod(nssl, "getChildAtPosition", float.class, boolean.class, boolean.class, float.class,
                 new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!placed || !measuredTwoCol || tripped) return;
                         try {
                             param.setResult(childAt((ViewGroup) param.thisObject, (Float) param.args[0],
-                                    (Float) param.args[1], (Boolean) param.args[2], (Boolean) param.args[3]));
+                                    (Float) param.args[3], (Boolean) param.args[1], (Boolean) param.args[2]));
                         } catch (Throwable t) {
                             recordError(t);
                         }
@@ -622,6 +615,13 @@ final class TwoColumn {
             else XposedHelpers.setBooleanField(obj, fallback, v);
         } catch (Throwable ignored) {
         }
+    }
+
+    private static boolean hasMethod(Class<?> cls, String name) {
+        for (java.lang.reflect.Method m : cls.getDeclaredMethods()) {
+            if (name.equals(m.getName())) return true;
+        }
+        return false;
     }
 
     private TwoColumn() {}

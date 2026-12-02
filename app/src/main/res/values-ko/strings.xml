@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tab Quick Panel</string>
-    <string name="module_description">One UI 9+ 태블릿용 대화면 듀얼 셰이드 및 8열 퀵패널 모듈</string>
+    <string name="module_description">ColorOS 17 태블릿용 대화면 듀얼 셰이드 및 8열 퀵패널 모듈</string>
 
-    <string name="settings_subtitle">One UI 9+ 태블릿 듀얼 셰이드 · 8열 퀵패널</string>
+    <string name="settings_subtitle">ColorOS 17 태블릿 듀얼 셰이드 · 8열 퀵패널</string>
     <string name="preview_title">실시간 미리보기</string>
     <string name="preview_ratio">태블릿 가로 화면</string>
 
@@ -53,5 +53,5 @@
     <string name="pref_reset_confirm">Tab Quick Panel의 모든 설정을 기본값으로 되돌릴까요?</string>
     <string name="action_reset">초기화</string>
     <string name="pref_compat_title">지원 환경</string>
-    <string name="pref_compat_desc">One UI 9.0+ (Android 17) Compose 퀵패널 탑재 갤럭시 탭 전용 · 스코프: com.android.systemui</string>
+    <string name="pref_compat_desc">ColorOS 17 (Android 17) 분리형 알림/제어센터 탑재 태블릿 전용 · 스코프: com.android.systemui</string>
 </resources>
